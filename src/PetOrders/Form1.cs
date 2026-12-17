@@ -1,4 +1,5 @@
-﻿using System;
+﻿
+using System;
 using System.Collections.Generic;
 using System.Data;
 using System.Drawing;
@@ -10,6 +11,7 @@ namespace PetOrders
     public partial class Form1 : Form
     {
         private bool isLoading;
+        private bool isOrderCreationMode;
         private UserInfo currentUser = null;
         private readonly List<CartItem> cart = new List<CartItem>();
         private List<Image> productImages = new List<Image>();
@@ -27,8 +29,15 @@ namespace PetOrders
 
             btnLogin.Click += BtnLogin_Click;
             btnCart.Click += BtnCart_Click;
+            btnOrders.Click += BtnOrders_Click;
 
             FormClosed += Form1_FormClosed;
+        }
+
+        public Form1(UserInfo user, bool orderCreationMode) : this()
+        {
+            currentUser = user;
+            isOrderCreationMode = orderCreationMode;
         }
 
         private void Form1_Load(object sender, EventArgs e)
@@ -48,6 +57,13 @@ namespace PetOrders
                 LoadCategories();
                 ApplyRole();
                 UpdateCartButton();
+
+                if (isOrderCreationMode)
+                {
+                    btnLogin.Visible = false;
+                    btnOrders.Visible = false;
+                    Text = "Добавление заказа";
+                }
             }
             catch (Exception ex)
             {
@@ -74,8 +90,7 @@ namespace PetOrders
             dgvProducts.RowHeadersVisible = false;
             dgvProducts.BackgroundColor = Color.White;
             dgvProducts.EnableHeadersVisualStyles = false;
-            dgvProducts.ColumnHeadersDefaultCellStyle.BackColor =
-                Color.FromArgb(210, 246, 231);
+            dgvProducts.ColumnHeadersDefaultCellStyle.BackColor = Color.FromArgb(210, 246, 231);
             dgvProducts.RowTemplate.Height = 75;
         }
 
@@ -99,20 +114,14 @@ namespace PetOrders
                 if (!int.TryParse(Convert.ToString(cmbCategory.SelectedValue), out categoryId))
                     return;
 
-                DataTable products = Db.GetProducts(
-                    txtSearch.Text.Trim(),
-                    categoryId,
-                    cmbSort.SelectedIndex);
-
+                DataTable products = Db.GetProducts(txtSearch.Text.Trim(), categoryId, cmbSort.SelectedIndex);
                 products.Columns.Add("Photo", typeof(Image));
 
                 List<Image> newImages = new List<Image>();
 
                 foreach (DataRow row in products.Rows)
                 {
-                    Image photo = LoadProductImage(
-                        Convert.ToString(row["ImagePath"]));
-
+                    Image photo = LoadProductImage(Convert.ToString(row["ImagePath"]));
                     row["Photo"] = photo;
                     newImages.Add(photo);
                 }
@@ -137,10 +146,9 @@ namespace PetOrders
         {
             bool authorized = currentUser != null;
 
-            lblUser.Text = authorized
-                ? currentUser.Fio + " — " + currentUser.Role
-                : "Гость";
+            bool staff = authorized && (currentUser.Role == "Менеджер" || currentUser.Role == "Администратор");
 
+            lblUser.Text = authorized ? currentUser.Fio + " — " + currentUser.Role : "Гость";
             btnLogin.Text = authorized ? "Выйти" : "Войти";
 
             lblSearch.Visible = authorized;
@@ -151,6 +159,8 @@ namespace PetOrders
             cmbSort.Visible = authorized;
 
             btnCart.Enabled = authorized;
+            btnOrders.Visible = staff;
+            btnOrders.Enabled = staff;
         }
 
         private void UpdateCartButton()
@@ -165,18 +175,10 @@ namespace PetOrders
 
         private Image LoadProductImage(string path)
         {
-            string fullPath = Path.Combine(
-                Application.StartupPath,
-                (path ?? "").Replace('/', Path.DirectorySeparatorChar));
+            string fullPath = Path.Combine(Application.StartupPath, (path ?? "").Replace('/', Path.DirectorySeparatorChar));
 
             if (!File.Exists(fullPath))
-            {
-                fullPath = Path.Combine(
-                    Application.StartupPath,
-                    "img",
-                    "products",
-                    "no-image.png");
-            }
+                fullPath = Path.Combine(Application.StartupPath, "img", "products", "no-image.png");
 
             if (!File.Exists(fullPath))
                 return new Bitmap(100, 100);
@@ -203,8 +205,7 @@ namespace PetOrders
 
             if (dgvProducts.Columns.Contains("Photo"))
             {
-                DataGridViewImageColumn photo =
-                    dgvProducts.Columns["Photo"] as DataGridViewImageColumn;
+                DataGridViewImageColumn photo = dgvProducts.Columns["Photo"] as DataGridViewImageColumn;
 
                 if (photo != null)
                 {
@@ -254,8 +255,7 @@ namespace PetOrders
             {
                 if (cart.Count > 0)
                 {
-                    DialogResult result = MessageBox.Show("При выходе корзина будет очищена. Продолжить?",
-                        "Выход из системы",MessageBoxButtons.YesNo,MessageBoxIcon.Question);
+                    DialogResult result = MessageBox.Show("При выходе корзина будет очищена. Продолжить?", "Выход из системы", MessageBoxButtons.YesNo, MessageBoxIcon.Question);
 
                     if (result != DialogResult.Yes)
                         return;
@@ -289,23 +289,18 @@ namespace PetOrders
                 if (form.ShowDialog(this) == DialogResult.OK)
                 {
                     currentUser = form.LoggedInUser;
-
                     ApplyRole();
                     LoadProducts();
                 }
             }
         }
 
-        private void DgvProducts_CellFormatting(
-            object sender,
-            DataGridViewCellFormattingEventArgs e)
+        private void DgvProducts_CellFormatting(object sender, DataGridViewCellFormattingEventArgs e)
         {
-            if (e.RowIndex < 0 ||
-                !dgvProducts.Columns.Contains("TotalQuantity"))
+            if (e.RowIndex < 0 || !dgvProducts.Columns.Contains("TotalQuantity"))
                 return;
 
-            object value = dgvProducts.Rows[e.RowIndex]
-                .Cells["TotalQuantity"].Value;
+            object value = dgvProducts.Rows[e.RowIndex].Cells["TotalQuantity"].Value;
 
             if (value == null || value == DBNull.Value)
                 return;
@@ -316,18 +311,14 @@ namespace PetOrders
                 quantity <= 3 ? Color.FromArgb(255, 128, 128) : Color.White;
         }
 
-        private void DgvProducts_CellDoubleClick(
-            object sender,
-            DataGridViewCellEventArgs e)
+        private void DgvProducts_CellDoubleClick(object sender, DataGridViewCellEventArgs e)
         {
             if (e.RowIndex < 0)
                 return;
 
             int productId;
 
-            if (!int.TryParse(
-                Convert.ToString(dgvProducts.Rows[e.RowIndex].Cells["Id"].Value),
-                out productId))
+            if (!int.TryParse(Convert.ToString(dgvProducts.Rows[e.RowIndex].Cells["Id"].Value), out productId))
                 return;
 
             OpenCard(productId);
@@ -335,13 +326,8 @@ namespace PetOrders
 
         private void OpenCard(int productId)
         {
-            using (Form2 form = new Form2(
-                productId,
-                currentUser != null,
-                AddToCart))
-            {
+            using (Form2 form = new Form2(productId, currentUser != null, AddToCart))
                 form.ShowDialog(this);
-            }
 
             LoadProducts();
         }
@@ -360,17 +346,38 @@ namespace PetOrders
                 return;
             }
 
+            DialogResult result;
+
             using (Form3 form = new Form3(cart, currentUser.Id))
-                form.ShowDialog(this);
+                result = form.ShowDialog(this);
 
             UpdateCartButton();
+            LoadProducts();
+
+            if (isOrderCreationMode && result == DialogResult.OK)
+            {
+                DialogResult = DialogResult.OK;
+                Close();
+            }
+        }
+
+        private void BtnOrders_Click(object sender, EventArgs e)
+        {
+            if (currentUser == null || (currentUser.Role != "Менеджер" && currentUser.Role != "Администратор"))
+            {
+                MessageBox.Show("Список заказов доступен только менеджерам и администраторам.", "Доступ запрещён", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
+            using (Form5 form = new Form5(currentUser))
+                form.ShowDialog(this);
+
             LoadProducts();
         }
 
         private void AddToCart(CartItem newItem)
         {
-            CartItem existing = cart.Find(
-                item => item.ProductItemId == newItem.ProductItemId);
+            CartItem existing = cart.Find(item => item.ProductItemId == newItem.ProductItemId);
 
             if (existing != null)
             {
@@ -389,10 +396,6 @@ namespace PetOrders
 
             UpdateCartButton();
         }
-
-        
-
-        
 
         private void Form1_FormClosed(object sender, FormClosedEventArgs e)
         {

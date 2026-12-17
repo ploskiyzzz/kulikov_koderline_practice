@@ -1,5 +1,4 @@
-﻿
-using System;
+﻿using System;
 using System.Data;
 using System.Drawing;
 using System.IO;
@@ -12,6 +11,7 @@ namespace PetOrders
         private readonly int productId;
         private readonly bool authorized;
         private readonly Action<CartItem> addToCart;
+        private bool isLoadingSizes;
 
         public Form2(int productId, bool authorized, Action<CartItem> addToCart)
         {
@@ -47,40 +47,26 @@ namespace PetOrders
             lblComposition.Text = "Состав: " + product["Composition"];
             lblDescription.Text = Convert.ToString(product["Description"]);
 
-            decimal price = Pricing.WithDiscount(
-                Convert.ToDecimal(product["Price"]),
-                Convert.ToInt32(product["HasOrdersLastMonth"]) == 1);
+            decimal price = Pricing.WithDiscount(Convert.ToDecimal(product["Price"]), Convert.ToInt32(product["HasOrdersLastMonth"]) == 1);
 
             lblPrice.Text = price.ToString("N2") + " ₽";
+            lblStock.Text = "Всего в наличии: " + product["TotalQuantity"];
 
-            lblStock.Text = "Всего в наличии: " +
-                product["TotalQuantity"];
-
-            LoadProductImage(product["ImagePath"].ToString());
+            LoadProductImage(Convert.ToString(product["ImagePath"]));
             LoadSizes();
         }
 
         private void LoadProductImage(string path)
         {
-            string fullPath = Path.Combine(
-                Application.StartupPath,
-                (path ?? "").Replace('/', Path.DirectorySeparatorChar));
+            string fullPath = Path.Combine(Application.StartupPath, (path ?? "").Replace('/', Path.DirectorySeparatorChar));
 
             if (!File.Exists(fullPath))
-            {
-                fullPath = Path.Combine(
-                    Application.StartupPath,
-                    "img",
-                    "products",
-                    "no-image.png");
-            }
+                fullPath = Path.Combine(Application.StartupPath, "img", "products", "no-image.png");
 
             if (File.Exists(fullPath))
             {
                 using (Image image = Image.FromFile(fullPath))
-                {
                     picProduct.Image = new Bitmap(image);
-                }
             }
         }
 
@@ -88,9 +74,24 @@ namespace PetOrders
         {
             DataTable sizes = Db.GetProductItems(productId);
 
-            cmbSize.DisplayMember = "SizeValue";
+            sizes.Columns.Add("SizeDisplay", typeof(string));
+
+            foreach (DataRow row in sizes.Rows)
+            {
+                int stock = Convert.ToInt32(row["Quantity"]);
+
+                row["SizeDisplay"] = stock > 0
+                    ? row["SizeValue"] + " (остаток: " + stock + ")"
+                    : row["SizeValue"] + " (нет в наличии)";
+            }
+
+            isLoadingSizes = true;
+
+            cmbSize.DisplayMember = "SizeDisplay";
             cmbSize.ValueMember = "ProductItemId";
             cmbSize.DataSource = sizes;
+
+            isLoadingSizes = false;
 
             if (sizes.Rows.Count == 0)
             {
@@ -101,12 +102,21 @@ namespace PetOrders
                 return;
             }
 
+            cmbSize.Enabled = true;
             cmbSize.SelectedIndex = 0;
             UpdateStock();
         }
 
         private void CmbSize_SelectedIndexChanged(object sender, EventArgs e)
         {
+            if (isLoadingSizes)
+                return;
+
+            DataRowView row = cmbSize.SelectedItem as DataRowView;
+
+            if (row != null && Convert.ToInt32(row["Quantity"]) == 0)
+                MessageBox.Show("Выбранный размер отсутствует на складе. Выберите другой размер.", "Нет в наличии", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+
             UpdateStock();
         }
 
@@ -127,7 +137,11 @@ namespace PetOrders
             lblStock.Text = "Остаток выбранного размера: " + stock;
 
             btnAddToCart.Enabled = authorized && stock > 0;
-            btnAddToCart.Text = authorized? "Добавить в корзину" : "Войдите для покупки";
+
+            if (!authorized)
+                btnAddToCart.Text = "Войдите для покупки";
+            else
+                btnAddToCart.Text = stock > 0 ? "Добавить в корзину" : "Нет в наличии";
         }
 
         private void BtnAddToCart_Click(object sender, EventArgs e)
@@ -137,15 +151,23 @@ namespace PetOrders
             if (row == null || !authorized)
                 return;
 
+            int stock = Convert.ToInt32(row["Quantity"]);
+            int quantity = Convert.ToInt32(nudQuantity.Value);
+
+            if (stock <= 0 || quantity > stock)
+            {
+                MessageBox.Show("Недостаточно товара на складе.", "Предупреждение", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                return;
+            }
+
             CartItem item = new CartItem
             {
                 ProductItemId = Convert.ToInt32(row["ProductItemId"]),
                 ProductName = lblName.Text,
-                SizeValue = row["SizeValue"].ToString(),
-                Quantity = Convert.ToInt32(nudQuantity.Value),
-                Price = decimal.Parse(
-                    lblPrice.Text.Replace(" ₽", "")),
-                Stock = Convert.ToInt32(row["Quantity"])
+                SizeValue = Convert.ToString(row["SizeValue"]),
+                Quantity = quantity,
+                Price = decimal.Parse(lblPrice.Text.Replace(" ₽", "")),
+                Stock = stock
             };
 
             addToCart?.Invoke(item);
@@ -162,3 +184,5 @@ namespace PetOrders
         }
     }
 }
+
+

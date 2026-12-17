@@ -42,6 +42,7 @@
             this.dgvProducts = new System.Windows.Forms.DataGridView();
             this.panelFooter = new System.Windows.Forms.Panel();
             this.btnCart = new System.Windows.Forms.Button();
+            this.btnOrders = new System.Windows.Forms.Button();
             this.panelHeader.SuspendLayout();
             this.panelFilters.SuspendLayout();
             ((System.ComponentModel.ISupportInitialize)(this.dgvProducts)).BeginInit();
@@ -51,6 +52,7 @@
             // panelHeader
             // 
             this.panelHeader.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(210)))), ((int)(((byte)(246)))), ((int)(((byte)(231)))));
+            this.panelHeader.Controls.Add(this.btnOrders);
             this.panelHeader.Controls.Add(this.btnLogin);
             this.panelHeader.Controls.Add(this.lblUser);
             this.panelHeader.Controls.Add(this.lblTitle);
@@ -202,6 +204,18 @@
             this.btnCart.Text = "Корзина (0)";
             this.btnCart.UseVisualStyleBackColor = false;
             // 
+            // btnOrders
+            // 
+            this.btnOrders.BackColor = System.Drawing.Color.FromArgb(((int)(((byte)(112)))), ((int)(((byte)(178)))), ((int)(((byte)(175)))));
+            this.btnOrders.FlatStyle = System.Windows.Forms.FlatStyle.Flat;
+            this.btnOrders.Font = new System.Drawing.Font("Calibri", 9.75F, System.Drawing.FontStyle.Regular, System.Drawing.GraphicsUnit.Point, ((byte)(204)));
+            this.btnOrders.Location = new System.Drawing.Point(355, 28);
+            this.btnOrders.Name = "btnOrders";
+            this.btnOrders.Size = new System.Drawing.Size(150, 35);
+            this.btnOrders.TabIndex = 3;
+            this.btnOrders.Text = "Список заказов";
+            this.btnOrders.UseVisualStyleBackColor = false;
+            // 
             // Form1
             // 
             this.AutoScaleDimensions = new System.Drawing.SizeF(8F, 18F);
@@ -245,6 +259,7 @@
         private System.Windows.Forms.DataGridView dgvProducts;
         private System.Windows.Forms.Panel panelFooter;
         private System.Windows.Forms.Button btnCart;
+        private System.Windows.Forms.Button btnOrders;
     }
 }
 

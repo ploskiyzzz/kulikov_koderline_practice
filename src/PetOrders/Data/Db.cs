@@ -1,4 +1,5 @@
-﻿using System;
+﻿
+using System;
 using System.Collections.Generic;
 using System.Configuration;
 using System.Data;
@@ -71,13 +72,7 @@ WHERE
      OR p.Description LIKE @SearchPattern)
 ORDER BY p.Name;";
 
-            DataTable table = Select(
-                sql,
-                new SqlParameter("@CategoryId", SqlDbType.Int) { Value = categoryId },
-                new SqlParameter("@SearchPattern", SqlDbType.NVarChar, 4000)
-                {
-                    Value = "%" + (search ?? "").Trim() + "%"
-                });
+            DataTable table = Select(sql, new SqlParameter("@CategoryId", SqlDbType.Int) { Value = categoryId }, new SqlParameter("@SearchPattern", SqlDbType.NVarChar, 4000) { Value = "%" + (search ?? "").Trim() + "%" });
 
             PrepareProducts(table);
 
@@ -121,9 +116,7 @@ GROUP BY
     p.id, p.Name, c.Name, p.Manufacturer,
     p.Composition, p.Description, p.Price, p.ImagePath;";
 
-            return Select(
-                sql,
-                new SqlParameter("@ProductId", SqlDbType.Int) { Value = productId });
+            return Select(sql, new SqlParameter("@ProductId", SqlDbType.Int) { Value = productId });
         }
 
         public static DataTable GetProductItems(int productId)
@@ -136,12 +129,9 @@ SELECT
 FROM ProductItems pi
 JOIN Sizes s ON s.id = pi.idSize
 WHERE pi.idProduct = @ProductId
-  AND pi.Quantity > 0
 ORDER BY s.id;";
 
-            return Select(
-                sql,
-                new SqlParameter("@ProductId", SqlDbType.Int) { Value = productId });
+            return Select(sql, new SqlParameter("@ProductId", SqlDbType.Int) { Value = productId });
         }
 
         public static DataTable GetCustomers()
@@ -156,6 +146,205 @@ ORDER BY Surname, Name;";
             return Select(sql);
         }
 
+        public static DataTable GetOrders()
+        {
+            string sql = @"
+SELECT
+    o.id AS OrderId,
+    o.OrderDate,
+    c.Surname + N' ' + c.Name + N' ' + c.Otchestvo AS CustomerName
+FROM Orders o
+INNER JOIN Customers c ON c.id = o.idCustomer
+ORDER BY o.OrderDate DESC, o.id DESC;";
+
+            return Select(sql);
+        }
+
+        public static DataTable GetOrderInfo(int orderId)
+        {
+            string sql = @"
+SELECT
+    o.id AS OrderId,
+    o.OrderDate,
+    c.Surname + N' ' + c.Name + N' ' + c.Otchestvo AS CustomerName
+FROM Orders o
+INNER JOIN Customers c ON c.id = o.idCustomer
+WHERE o.id = @OrderId;";
+
+            return Select(sql, new SqlParameter("@OrderId", SqlDbType.Int) { Value = orderId });
+        }
+
+        public static DataTable GetOrderItems(int orderId)
+        {
+            string sql = @"
+SELECT
+    oi.id AS OrderItemId,
+    pi.id AS ProductItemId,
+    p.Name AS ProductName,
+    p.Manufacturer,
+    s.SizeValue,
+    oi.Quantity,
+    oi.UnitPrice,
+    oi.Quantity * oi.UnitPrice AS LineTotal
+FROM OrderItems oi
+INNER JOIN ProductItems pi ON pi.id = oi.idProductItem
+INNER JOIN Products p ON p.id = pi.idProduct
+INNER JOIN Sizes s ON s.id = pi.idSize
+WHERE oi.idOrder = @OrderId
+ORDER BY p.Name, s.id;";
+
+            return Select(sql, new SqlParameter("@OrderId", SqlDbType.Int) { Value = orderId });
+        }
+
+        public static void UpdateOrderDate(int orderId, DateTime orderDate)
+        {
+            string sql = @"
+UPDATE Orders
+SET OrderDate = @OrderDate
+WHERE id = @OrderId;";
+
+            using (SqlConnection connection = new SqlConnection(ConnectionString))
+            using (SqlCommand command = new SqlCommand(sql, connection))
+            {
+                command.Parameters.Add("@OrderId", SqlDbType.Int).Value = orderId;
+                command.Parameters.Add("@OrderDate", SqlDbType.Date).Value = orderDate.Date;
+
+                connection.Open();
+
+                if (command.ExecuteNonQuery() == 0)
+                    throw new Exception("Заказ не найден.");
+            }
+        }
+
+        public static void DeleteOrderItem(int orderItemId)
+        {
+            using (SqlConnection connection = new SqlConnection(ConnectionString))
+            {
+                connection.Open();
+
+                using (SqlTransaction transaction = connection.BeginTransaction())
+                {
+                    try
+                    {
+                        int productItemId;
+                        int quantity;
+
+                        string sql = @"
+SELECT idProductItem, Quantity
+FROM OrderItems WITH (UPDLOCK, ROWLOCK)
+WHERE id = @OrderItemId;";
+
+                        using (SqlCommand command = new SqlCommand(sql, connection, transaction))
+                        {
+                            command.Parameters.Add("@OrderItemId", SqlDbType.Int).Value = orderItemId;
+
+                            using (SqlDataReader reader = command.ExecuteReader())
+                            {
+                                if (!reader.Read())
+                                    throw new Exception("Товарная позиция не найдена.");
+
+                                productItemId = Convert.ToInt32(reader["idProductItem"]);
+                                quantity = Convert.ToInt32(reader["Quantity"]);
+                            }
+                        }
+
+                        sql = @"
+UPDATE ProductItems
+SET Quantity = Quantity + @Quantity
+WHERE id = @ProductItemId;";
+
+                        using (SqlCommand command = new SqlCommand(sql, connection, transaction))
+                        {
+                            command.Parameters.Add("@Quantity", SqlDbType.Int).Value = quantity;
+                            command.Parameters.Add("@ProductItemId", SqlDbType.Int).Value = productItemId;
+
+                            if (command.ExecuteNonQuery() == 0)
+                                throw new Exception("Не удалось восстановить остаток товара.");
+                        }
+
+                        sql = "DELETE FROM OrderItems WHERE id = @OrderItemId;";
+
+                        using (SqlCommand command = new SqlCommand(sql, connection, transaction))
+                        {
+                            command.Parameters.Add("@OrderItemId", SqlDbType.Int).Value = orderItemId;
+
+                            if (command.ExecuteNonQuery() == 0)
+                                throw new Exception("Не удалось удалить товарную позицию.");
+                        }
+
+                        transaction.Commit();
+                    }
+                    catch
+                    {
+                        transaction.Rollback();
+                        throw;
+                    }
+                }
+            }
+        }
+
+        public static void DeleteOrder(int orderId)
+        {
+            using (SqlConnection connection = new SqlConnection(ConnectionString))
+            {
+                connection.Open();
+
+                using (SqlTransaction transaction = connection.BeginTransaction())
+                {
+                    try
+                    {
+                        string sql = @"
+SELECT id
+FROM Orders WITH (UPDLOCK, ROWLOCK)
+WHERE id = @OrderId;";
+
+                        using (SqlCommand command = new SqlCommand(sql, connection, transaction))
+                        {
+                            command.Parameters.Add("@OrderId", SqlDbType.Int).Value = orderId;
+
+                            if (command.ExecuteScalar() == null)
+                                throw new Exception("Заказ не найден.");
+                        }
+
+                        sql = @"
+UPDATE pi
+SET pi.Quantity = pi.Quantity + items.TotalQuantity
+FROM ProductItems pi
+INNER JOIN
+(
+    SELECT idProductItem, SUM(Quantity) AS TotalQuantity
+    FROM OrderItems
+    WHERE idOrder = @OrderId
+    GROUP BY idProductItem
+) items ON items.idProductItem = pi.id;";
+
+                        using (SqlCommand command = new SqlCommand(sql, connection, transaction))
+                        {
+                            command.Parameters.Add("@OrderId", SqlDbType.Int).Value = orderId;
+                            command.ExecuteNonQuery();
+                        }
+
+                        sql = "DELETE FROM Orders WHERE id = @OrderId;";
+
+                        using (SqlCommand command = new SqlCommand(sql, connection, transaction))
+                        {
+                            command.Parameters.Add("@OrderId", SqlDbType.Int).Value = orderId;
+
+                            if (command.ExecuteNonQuery() == 0)
+                                throw new Exception("Не удалось удалить заказ.");
+                        }
+
+                        transaction.Commit();
+                    }
+                    catch
+                    {
+                        transaction.Rollback();
+                        throw;
+                    }
+                }
+            }
+        }
+
         public static UserInfo GetUserByLogin(string login)
         {
             string sql = @"
@@ -167,12 +356,7 @@ FROM AppUsers u
 JOIN Roles r ON r.id = u.idRole
 WHERE u.Login = @Login;";
 
-            DataTable table = Select(
-                sql,
-                new SqlParameter("@Login", SqlDbType.NVarChar, 150)
-                {
-                    Value = login.Trim()
-                });
+            DataTable table = Select(sql, new SqlParameter("@Login", SqlDbType.NVarChar, 150) { Value = login.Trim() });
 
             if (table.Rows.Count == 0)
                 return null;
@@ -198,9 +382,7 @@ WHERE u.Login = @Login;";
                 int stock = Convert.ToInt32(row["TotalQuantity"]);
                 bool hasOrders = Convert.ToInt32(row["HasOrdersLastMonth"]) == 1;
 
-                row["PriceWithDiscount"] =
-                    Pricing.WithDiscount(price, hasOrders);
-
+                row["PriceWithDiscount"] = Pricing.WithDiscount(price, hasOrders);
                 row["StockText"] = stock > 5 ? "много" : "мало";
             }
         }
@@ -235,8 +417,7 @@ SELECT CAST(SCOPE_IDENTITY() AS int);";
 
                         foreach (CartItem item in items)
                         {
-                            if (item == null || item.Quantity < 1 ||
-                                item.ProductItemId <= 0 || item.Price < 0)
+                            if (item == null || item.Quantity < 1 || item.ProductItemId <= 0 || item.Price < 0)
                                 throw new ArgumentException("Некорректные данные товара.");
 
                             sql = @"
@@ -301,3 +482,5 @@ VALUES (@OrderId, @ProductItemId, @Quantity, @UnitPrice);";
         }
     }
 }
+
+
